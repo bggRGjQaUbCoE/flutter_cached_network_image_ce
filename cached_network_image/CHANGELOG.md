@@ -1,3 +1,62 @@
+## [4.11.1] - 2026-09-08
+
+* **Fix:** Images turned black on web after the widget was scrolled out of view and back. `MultiImageStreamCompleter` re-decoded the codec on every 0→1 listener transition; for a single-frame image on CanvasKit that produces a second lazy `ui.Image` sharing one `<img>` element, and emitting it disposes the previous image, which clears that element's `src`. The already decoded frame is now handed to the returning listener instead. Animated images still resume decoding. Reported by [@tranhuudang](https://github.com/tranhuudang) (issue #67).
+* **Fix:** The completer handed the codec's own `ui.Image` to `ImageInfo` instead of a clone and never disposed `_nextFrame`, so every decode that was abandoned (listener dropped mid-decode) or superseded leaked a `ui.Image`. Frames are now cloned into `ImageInfo` and the decoded frame is disposed once handed over, matching the framework's `MultiFrameImageStreamCompleter`. That is also the ownership bug behind the black image above: `setImage` disposing the previous `ImageInfo` no longer releases a handle the codec's decoded frame still owns.
+* **Fix:** A frame could be emitted under a codec that had already replaced the one it was decoded from. `_decodeNextFrameAndSchedule` now captures its codec and discards the frame if the codec changed during the await, instead of evaluating `frameCount` against the new codec — which could terminate a running animation and mis-count the new codec's frames.
+* **Fix:** Adding a listener while a decode was already in flight started a second, concurrent decode of the same codec, so two frames could be emitted and dispose each other's image. `addListener` no longer starts a decode while one is pending.
+* **Fix:** A codec buffered while an animation timer was pending is now disposed when a newer codec replaces it, instead of being dropped undisposed.
+* **Known remaining:** A codec replaced on the direct arrival path is still not disposed. Disposing it there is unsafe while a `getNextFrame()` on the outgoing codec may still be pending, which would resolve against a disposed codec and surface as a spurious error to listeners.
+
+## [4.11.0] - 2026-09-01
+
+* **Feature:** Added `CachedNetworkImage.preCache()` static method for downloading and caching images without rendering them. Useful for warming the cache before navigation. Supports optional `cacheKey`, `headers`, custom `cacheManager`, disk-resize parameters (`maxWidthDiskCache`, `maxHeightDiskCache`), and an optional `timeout`. Throws a `StateError` instead of silently returning a stale file when refreshing an expired cache entry fails, and an `ArgumentError` (not just an `assert`) when resize parameters are used with a `CacheManager` that isn't an `ImageCacheManager`.
+
+## [4.10.1] - 2026-08-26
+
+* **Fix:** `PathNotFoundException` when the background cleanup sweep deleted a cached file after `getFileFromCache` had already handed out its `FileInfo` but before the image was read. The sweep starts unawaited during initialization, so on cold start every first-frame load raced it. A cached file that disappears mid-read now falls back to a fresh download instead of throwing. Applies to the resize path too, which reads the separately-evictable original entry.
+* **Fix:** `getImageFile` removed its in-flight resize entry only after its stream completed, so abandoning that stream left every later call for the same key waiting on a stream that had already finished, and no image was ever delivered.
+* **Fix:** `putFile` now awaits its Hive metadata write instead of returning while the write is still unsequenced.
+* **Behaviour change:** The cleanup sweep skips entries served within the last 30 seconds, so an image still being loaded is not evicted out from under its reader. Skipped entries lose their place in the eviction order but not the size budget, so `maxNrOfCacheObjects` is still honoured.
+
+reported by [@aycasecr](https://github.com/aycasecr) — thanks! (PR #62)
+
+## [4.10.0] - 2026-07-30
+
+* **Performance:** `DefaultCacheManager` now reuses a single HTTP client across downloads instead of creating and closing one per request, so connections can be kept alive between images.
+* **Fix:** A connection timeout now aborts the in-flight request instead of leaving it running in the background.
+* **Fix:** `dispose()` closes the reused client. Downloads started after disposal create their own client, which is closed once its last response is released.
+* **Behaviour change:** `dispose()` called while a download is in flight now aborts that download; previously each download owned its client and could outlive `dispose()`.
+* **Behaviour change:** An `onResponse` interceptor that replaces the response must not derive the replacement body from the original response's stream — the original body is now canceled as soon as it is replaced, to release its connection.
+
+contributed by [@Chlx42](https://github.com/Chlx42) — thanks! (PR #58)
+
+## [4.9.1] - 2026-07-23
+
+* **Fix:** Codec decode failures (e.g. JXL, or AVIF/HEIC on platforms without native support) now route to `unsupportedImageBuilder` instead of `errorBuilder`. Previously only pre-detected formats (SVG) were routed this way via `UnsupportedImageFormatException`; any other codec decode failure fell through as a generic, untyped error.
+
+## [4.9.0] - 2026-06-19
+
+* **Feature:** Added `metadataDirectoryProvider` to `DefaultCacheManager` so Hive metadata can be stored separately from cached image files on IO platforms.
+* **Fix:** Isolate the orphan-file cleanup sweep per metadata directory, so two `DefaultCacheManager` instances sharing a `cacheDirectoryProvider` but different `metadataDirectoryProvider` no longer delete each other's files. `dispose()` now awaits any in-flight sweep instead of racing it.
+
+## [4.8.0] - 2026-06-16
+
+* **Feature:** Added LRU cache cleanup support to `DefaultCacheManager`.
+  * New `CleanupStrategy` abstraction controls eviction order when the cache exceeds `maxNrOfCacheObjects`.
+  * `TtlCleanupStrategy` — evicts soonest-to-expire entries first. Matches prior behaviour and remains the default.
+  * `LruCleanupStrategy` — evicts least-recently-used entries first, based on a new `touchedAt` timestamp updated on every cache hit.
+  * `CacheEntryMetadata` gains a nullable `touchedAt` field; legacy entries without it fall back to `validTill` via `effectiveTouchedAt`.
+  * Pass a strategy via the new `cleanupStrategy` parameter on `DefaultCacheManager`, or implement `CleanupStrategy` for a custom eviction policy.
+
+## [4.7.0] - 2026-06-10
+
+* **Feature:** Added HTTP and cache interceptor support to `DefaultCacheManager`.
+  * `HttpInterceptor` — intercept, mutate, or short-circuit HTTP requests, responses, and errors before they reach the cache layer.
+  * `CacheInterceptor` — intercept cache hit, miss, and store events. Reject a hit to force re-download; resolve a miss to inject a synthetic file; reject a store to skip writing metadata to Hive.
+  * Pass interceptors via the new `httpInterceptors` and `cacheInterceptors` parameters on `DefaultCacheManager`.
+  * `CacheInterceptor` and its handler types are only available on native IO targets; a no-op stub is exported for web.
+  * Full test coverage for all interceptor chain paths.
+
 ## [4.6.4] - 2026-03-24
 
 * **Fix:** Resolve `HiveError` crashes caused by URL string keys exceeding 255 characters. Long cache keys are now automatically hashed using SHA-256 to remain under Hive's 255-character length limit.
