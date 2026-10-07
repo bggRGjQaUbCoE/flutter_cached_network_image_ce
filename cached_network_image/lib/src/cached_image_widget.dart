@@ -270,6 +270,8 @@ class CachedNetworkImage extends StatefulWidget {
   /// regardless of cache status.
   final bool disablePlaceholderOnCacheHit;
 
+  final bool gaplessPlayback;
+
   /// CachedNetworkImage shows a network image using a caching mechanism. It also
   /// provides support for a placeholder, showing an error and fading into the
   /// loaded image. Next to that it supports most features of a default Image
@@ -310,6 +312,7 @@ class CachedNetworkImage extends StatefulWidget {
     this.scale = 1.0,
     this.minimumGifFrameDuration = const Duration(milliseconds: 100),
     this.disablePlaceholderOnCacheHit = false,
+    this.gaplessPlayback = false,
   });
 
   @override
@@ -467,9 +470,10 @@ class _CachedNetworkImageState extends State<CachedNetworkImage> {
       filterQuality: widget.filterQuality,
       colorBlendMode: widget.colorBlendMode,
       placeholderFadeInDuration: effectivePlaceholderFadeInDuration,
-      gaplessPlayback: widget.useOldImageOnUrlChange,
+      useOldImageOnUrlChange: widget.useOldImageOnUrlChange,
       memCacheWidth: widget.memCacheWidth,
       memCacheHeight: widget.memCacheHeight,
+      gaplessPlayback: widget.gaplessPlayback,
     );
   }
 
