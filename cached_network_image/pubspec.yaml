@@ -26,7 +26,7 @@ dependencies:
   octo_image:
     git:
       url: https://github.com/bggRGjQaUbCoE/octo_image.git
-      ref: dev
+      ref: dom
   path: ^1.8.0
   path_provider: ^2.0.0
 
